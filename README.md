@@ -71,6 +71,7 @@ authorized call logs the route and consumer name.
 | `/api/nearby-places` | `get_nearby_places` | `kind`, `origin`, `destination`, `keyword`, `max_results`, `within_first_minutes`, `departure_time`, `brands` (comma-separated; `none` = no brand filter) |
 | `/api/geocode` | — | `address` |
 | `/api/places` | — (older brand search, no open-at-arrival) | `origin`, `destination`, `keyword`, `type` |
+| `/api/weather` | — (Open-Meteo only, no Google calls; System 55 55A v2) | `location` (street address or `lat,lng`), `date` (YYYY-MM-DD), `at` (HH:MM local visit start) |
 | `/api/distance-matrix` | — | `origins`, `destinations` (`|`-separated) |
 
 Errors: 400 for bad params, 502 when Google fails. Each call costs the same

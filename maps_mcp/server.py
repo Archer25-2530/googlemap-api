@@ -16,6 +16,7 @@ from .core import (
 )
 from .google_client import MapsClientError
 from .mcp_app import mcp
+from .site_weather import SiteWeatherError, compute_site_weather
 from .weather import WeatherError, compute_weather
 
 logger = logging.getLogger(__name__)
@@ -291,4 +292,28 @@ async def api_distance_matrix(request: Request) -> JSONResponse:
     except MapsClientError as exc:
         return JSONResponse({"error": str(exc)}, status_code=502)
 
+    return JSONResponse(result)
+
+
+@mcp.custom_route("/api/weather", methods=["GET"])
+async def api_weather(request: Request) -> JSONResponse:
+    """Site weather for one visit morning (System 55, 55A v2). Open-Meteo only,
+    no Google calls. Params: location (street address or "lat,lng"), date
+    (YYYY-MM-DD, local), at (HH:MM local, the visit start).
+    """
+    if not _authorized(request):
+        return JSONResponse({"error": "unauthorized"}, status_code=401)
+
+    params = request.query_params
+    location, date, at = params.get("location"), params.get("date"), params.get("at")
+    if not location or not date or not at:
+        return JSONResponse(
+            {"error": "location, date and at query params are required"}, status_code=400
+        )
+    try:
+        result = compute_site_weather(location, date, at)
+    except SiteWeatherError as exc:
+        msg = str(exc)
+        status = 400 if msg.startswith(("invalid_", "date outside")) else 502
+        return JSONResponse({"error": msg}, status_code=status)
     return JSONResponse(result)
