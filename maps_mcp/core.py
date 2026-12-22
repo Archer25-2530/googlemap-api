@@ -294,6 +294,13 @@ MAX_DETOUR_SECONDS = 20 * 60
 # radius (a Chick-fil-A in Ohio for "near Bloomington"). Anything farther than
 # this straight-line distance is dropped before any Directions call is made.
 MAX_ORIGIN_ONLY_METERS = 40_234  # 25 miles
+# Brand searches for gas along a route. Travel centers are sparse, and the
+# route's sample points can be 10-30 minutes apart, so the default 5 km radius
+# around each point skips most of the road between them. These searches reach
+# as far as the widest gap between points, then keep only places near the road.
+DEFAULT_RADIUS_METERS = 5_000
+MAX_RADIUS_METERS = 50_000  # Places API limit
+MAX_OFF_ROUTE_METERS = 8_047  # 5 miles
 
 
 def _resolve_brands(kind: str, keyword: str | None, brands: list[str] | None) -> list[str | None]:
@@ -325,12 +332,22 @@ def _meters_between(a: dict, b: dict) -> float:
     return 2 * 6_371_000 * math.asin(math.sqrt(h))
 
 
+def _gap_covering_radius(origin: dict, points: list[dict]) -> int:
+    """Search radius that leaves no unsearched road between origin and the
+    last point: the widest gap, within the API's limits."""
+    stops = [origin, *points]
+    widest = max(_meters_between(a, b) for a, b in zip(stops, stops[1:]))
+    return math.ceil(min(max(widest, DEFAULT_RADIUS_METERS), MAX_RADIUS_METERS))
+
+
 def _search_brands(
     points: list[dict],
     brands: list[str | None],
     place_type: str,
     open_now: bool,
     max_candidates: int,
+    radius: int = DEFAULT_RADIUS_METERS,
+    path: list[dict] | None = None,
 ) -> list[tuple[str | None, dict]]:
     """Search every brand near every point and return up to max_candidates
     unique (brand, place) candidates worth a detour lookup.
@@ -345,6 +362,11 @@ def _search_brands(
     dropped here: some are good stops a few miles off the highway, and the
     detour cap is what rules out the wrong-direction ones (a Terre Haute
     QuikTrip for a Bloomington -> Indianapolis route).
+
+    With `path` (closely spaced points along the road), places are ordered by
+    their distance from the road instead, and ones more than
+    MAX_OFF_ROUTE_METERS from it are dropped, so a wide `radius` doesn't spend
+    detour lookups on places nowhere near the route.
     """
     found = {}
     for brand in brands:
@@ -352,7 +374,7 @@ def _search_brands(
             # The brand name is filter enough; a type would drop brands Google
             # files elsewhere (QuikTrip as a gas station, Dunkin' as a cafe).
             search_type = place_type if brand is None else None
-            for place in gc.places_nearby(point, brand, search_type, open_now=open_now):
+            for place in gc.places_nearby(point, brand, search_type, radius=radius, open_now=open_now):
                 if _matches_brand(place, brand):
                     found.setdefault(place["place_id"], (brand, place))
 
@@ -360,7 +382,12 @@ def _search_brands(
     for brand, place in found.values():
         distances = [_meters_between(point, place["geometry"]["location"]) for point in points]
         nearest = min(range(len(points)), key=distances.__getitem__)
-        per_point[nearest].append((distances[nearest], brand, place))
+        off_by = distances[nearest]
+        if path:
+            off_by = min(_meters_between(point, place["geometry"]["location"]) for point in path)
+            if off_by > MAX_OFF_ROUTE_METERS:
+                continue
+        per_point[nearest].append((off_by, brand, place))
     for group in per_point:
         group.sort(key=lambda item: item[0])
 
@@ -464,12 +491,18 @@ def _compute_nearby_along_route(
     window_minutes = within_first_minutes or math.ceil(direct_seconds / 60)
     sample_points = _sample_points_along_route(leg["steps"], window_minutes)
 
+    points = [sample["location"] for sample in sample_points]
+    wide = {}
+    if place_type == _NEARBY_KIND_TO_TYPE["gas"] and brands != [None]:
+        path = [_point_at(leg["steps"], minute * 60)[0] for minute in range(window_minutes + 1)]
+        wide = {"radius": _gap_covering_radius(path[0], points), "path": path}
     candidates = _search_brands(
-        [sample["location"] for sample in sample_points],
+        points,
         brands,
         place_type,
         open_now=not scheduled,
         max_candidates=limit * 3,
+        **wide,
     )
 
     window_seconds = window_minutes * 60

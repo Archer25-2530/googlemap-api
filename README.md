@@ -74,6 +74,10 @@ authorized call logs the route and consumer name.
 | `/api/weather` | — (Open-Meteo only, no Google calls; System 55 55A v2) | `location` (street address or `lat,lng`), `date` (YYYY-MM-DD), `at` (HH:MM local visit start) |
 | `/api/distance-matrix` | — | `origins`, `destinations` (`|`-separated) |
 
+Brand searches for `kind=gas` along a route cover the whole road inside the
+window and keep only places within 5 miles of it. Food searches look within
+5 km of three points on the route.
+
 Errors: 400 for bad params, 502 when Google fails. Each call costs the same
 Google quota as the matching MCP tool.
 

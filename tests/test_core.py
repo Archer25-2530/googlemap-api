@@ -124,7 +124,7 @@ def _fake_route(monkeypatch, timings, direct_seconds=3660):
 
 
 def _fake_places(monkeypatch, by_brand, calls=None):
-    def fake_nearby(location, keyword, place_type, open_now=True):
+    def fake_nearby(location, keyword, place_type, radius=5000, open_now=True):
         if calls is not None:
             calls.append((keyword, place_type, open_now))
         return by_brand.get(keyword, [])
@@ -277,6 +277,44 @@ def test_crowded_last_point_cannot_starve_an_on_the_way_stop(monkeypatch):
 
     assert [p["place_id"] for p in places] == ["dunkin"]
     assert places[0]["detour_minutes"] == "6m"
+
+
+def test_gas_brand_search_covers_the_road_between_sample_points(monkeypatch):
+    # Live miss: Pilot in Shepherdsville showed up with a 36m window but not a
+    # 90m one, because the 90m sample points are 30 minutes apart.
+    between = 1.5  # on the route 20 minutes in, ~39 km past the 15m point
+    _fake_route(monkeypatch, {between: (20 * 60, 41 * 60)})
+    radii = []
+
+    def fake_nearby(location, keyword, place_type, radius=5000, open_now=True):
+        radii.append(radius)
+        place = _place("pilot", "Pilot Travel Center", between)
+        near = core._meters_between(location, place["geometry"]["location"]) <= radius
+        return [place] if near else []
+
+    monkeypatch.setattr(core.gc, "places_nearby", fake_nearby)
+
+    gas = core._compute_nearby_along_route("A", "B", ["Pilot Travel Center"], "gas_station", 3, 45)
+    assert [p["place_id"] for p in gas["places"]] == ["pilot"]
+    assert min(radii) > core.DEFAULT_RADIUS_METERS
+
+    # Food searches (55A breakfast) keep the tight radius.
+    radii.clear()
+    core._compute_nearby_along_route("A", "B", ["Pilot Travel Center"], "restaurant", 3, 45)
+    assert set(radii) == {core.DEFAULT_RADIUS_METERS}
+
+
+def test_gas_brand_search_skips_places_off_the_road(monkeypatch):
+    # No timing is faked for the far one: looking up its detour would fail.
+    _fake_route(monkeypatch, {NEAR_30M: (30 * 60, 30 * 60)})
+    _fake_places(
+        monkeypatch,
+        {"Wawa": [_place("far", "Wawa", 9.0), _place("near", "Wawa", NEAR_30M)]},
+    )
+
+    places = core._compute_nearby_along_route("A", "B", ["Wawa"], "gas_station", 3, 45)["places"]
+
+    assert [p["place_id"] for p in places] == ["near"]
 
 
 def test_origin_only_search_drops_places_beyond_25_miles(monkeypatch):
