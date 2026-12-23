@@ -1,7 +1,14 @@
 from datetime import datetime, timedelta, timezone
 
+import pytest
+
 from maps_mcp import core
 from maps_mcp.core import _point_at, _sample_points_along_route
+
+
+@pytest.fixture(autouse=True)
+def _fresh_route_cache():
+    core._direct_leg.cache_clear()
 
 
 def _step(seconds, start, end):
@@ -277,6 +284,27 @@ def test_crowded_last_point_cannot_starve_an_on_the_way_stop(monkeypatch):
 
     assert [p["place_id"] for p in places] == ["dunkin"]
     assert places[0]["detour_minutes"] == "6m"
+
+
+def test_one_brand_at_a_time_looks_the_route_up_once(monkeypatch):
+    _fake_route(monkeypatch, {NEAR_30M: (30 * 60, 31 * 60)})
+    _fake_places(monkeypatch, {"Wawa": [_place("wawa", "Wawa", NEAR_30M)]})
+    fake, direct = core.gc.fetch_directions, []
+
+    def counted(origin, destination, departure_time, waypoints=None):
+        if not waypoints:
+            direct.append((origin, destination))
+        return fake(origin, destination, departure_time, waypoints)
+
+    monkeypatch.setattr(core.gc, "fetch_directions", counted)
+
+    for brand in ("Love's", "Pilot", "Wawa"):
+        found = core._compute_nearby_along_route("A", "B", [brand], "gas_station", 2, 45)["places"]
+    assert [p["place_id"] for p in found] == ["wawa"]
+    assert direct == [("A", "B")]
+
+    core._compute_nearby_along_route("A2", "B", ["Wawa"], "gas_station", 2, 45)
+    assert direct == [("A", "B"), ("A2", "B")]  # a new spot is a new route
 
 
 def test_gas_brand_search_covers_the_road_between_sample_points(monkeypatch):

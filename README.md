@@ -76,7 +76,9 @@ authorized call logs the route and consumer name.
 
 Brand searches for `kind=gas` along a route cover the whole road inside the
 window and keep only places within 5 miles of it. Food searches look within
-5 km of three points on the route.
+5 km of three points on the route. The drive with no stop is looked up once per
+origin, destination and departure time, then reused for 5 minutes, so asking for
+one brand at a time doesn't pay for it again.
 
 Errors: 400 for bad params, 502 when Google fails. Each call costs the same
 Google quota as the matching MCP tool.

@@ -470,6 +470,15 @@ def compute_nearby_places(
     return {"places": _keep_open([item[1:] for item in scored], departure, scheduled, limit)}
 
 
+@ttl_cache(ttl_seconds=CACHE_TTL_SECONDS)
+def _direct_leg(origin: str, destination: str, departure_time: str) -> dict:
+    """The drive with no stop. Cached apart from the search, so a caller that
+    asks for one brand at a time (System 55's Stops Ahead) pays for it once.
+    """
+    departure = gc.resolve_departure_time(departure_time)
+    return gc.fetch_directions(origin, destination, departure_time=departure)["legs"][0]
+
+
 def _compute_nearby_along_route(
     origin: str,
     destination: str,
@@ -485,8 +494,7 @@ def _compute_nearby_along_route(
     """
     departure = gc.resolve_departure_time(departure_time)
     scheduled = _is_scheduled(departure_time)
-    route = gc.fetch_directions(origin, destination, departure_time=departure)
-    leg = route["legs"][0]
+    leg = _direct_leg(origin, destination, departure_time)
     direct_seconds = leg["duration"]["value"]
     window_minutes = within_first_minutes or math.ceil(direct_seconds / 60)
     sample_points = _sample_points_along_route(leg["steps"], window_minutes)
