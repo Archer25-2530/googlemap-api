@@ -13,6 +13,7 @@ from .core import (
     compute_nearby_places,
     compute_places,
     compute_route_eta,
+    compute_route_points,
 )
 from .google_client import MapsClientError
 from .mcp_app import mcp
@@ -233,6 +234,9 @@ def _int_param(request: Request, name: str, default: int | None) -> int | None:
 async def api_nearby_places(request: Request) -> JSONResponse:
     """Same as the get_nearby_places tool, for GET-only clients (Home Assistant
     rest_command). brands is a comma-separated list; "none" means no brand filter.
+
+    kind=route searches nothing: it returns where the drive is at each minute
+    ("points", [lat, lng]), so System 55 can check its saved stops first.
     """
     if not _authorized(request):
         return JSONResponse({"error": "unauthorized"}, status_code=401)
@@ -244,6 +248,20 @@ async def api_nearby_places(request: Request) -> JSONResponse:
         return JSONResponse(
             {"error": "kind and origin query params are required"}, status_code=400
         )
+
+    if kind == "route":
+        if not params.get("destination"):
+            return JSONResponse({"error": "kind=route needs a destination"}, status_code=400)
+        try:
+            minutes = _int_param(request, "within_first_minutes", 60)
+            result = compute_route_points(
+                origin, params["destination"], max(1, min(minutes, 180)), params.get("departure_time", "now")
+            )
+        except MapsClientError as exc:
+            return JSONResponse({"error": str(exc)}, status_code=502)
+        except ValueError as exc:
+            return JSONResponse({"error": str(exc)}, status_code=400)
+        return JSONResponse(result)
 
     brands_param = params.get("brands")
     if brands_param is None:

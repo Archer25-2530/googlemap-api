@@ -109,3 +109,13 @@ def test_caller_names_consumer(client, captured, caplog):
         client.get("/api/nearby-places?kind=food&origin=a", headers={"X-API-Key": HA_KEY})
     assert "by home-assistant" in caplog.text
     assert HA_KEY not in caplog.text
+
+
+def test_kind_route_returns_points_and_searches_nothing(client, captured, monkeypatch):
+    calls = []
+    monkeypatch.setattr(server, "compute_route_points", lambda *a: calls.append(a) or {"points": [[1, 2]]})
+    base = f"/api/nearby-places?key={HA_KEY}&kind=route&origin=1,2"
+    r = client.get(base + "&destination=site&within_first_minutes=45&departure_time=now")
+    assert r.status_code == 200 and r.json() == {"points": [[1, 2]]}
+    assert calls == [("1,2", "site", 45, "now")] and captured == []
+    assert client.get(base).status_code == 400

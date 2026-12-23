@@ -80,6 +80,10 @@ window and keep only places within 5 miles of it. Food searches look within
 origin, destination and departure time, then reused for 5 minutes, so asking for
 one brand at a time doesn't pay for it again.
 
+`kind=route` on `/api/nearby-places` searches nothing. It returns `points`, the
+`[lat, lng]` reached at each minute of the drive, for one Google call. System 55
+uses it to check its saved stops before it searches.
+
 Errors: 400 for bad params, 502 when Google fails. Each call costs the same
 Google quota as the matching MCP tool.
 

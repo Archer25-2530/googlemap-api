@@ -307,6 +307,22 @@ def test_one_brand_at_a_time_looks_the_route_up_once(monkeypatch):
     assert direct == [("A", "B"), ("A2", "B")]  # a new spot is a new route
 
 
+def test_route_points_share_the_lookup_with_the_search_that_follows(monkeypatch):
+    direct = []
+
+    def fake(origin, destination, departure_time, waypoints=None):
+        direct.append(origin)
+        return {"legs": [{"duration": {"value": 4200}, "steps": STEPS}]}
+
+    monkeypatch.setattr(core.gc, "fetch_directions", fake)
+    points = core.compute_route_points("A", "B", 20)["points"]
+    assert len(points) == 21 and points[0] == [0.0, 0.0] and points[10] == [1.0, 1.0] and points[20] == [1.5, 1.5]
+    # past the end of the drive it stops at the destination
+    assert core.compute_route_points("A", "B", 90)["points"][-1] == [4.0, 4.0]
+    core._direct_leg("A", "B", "now")
+    assert direct == ["A"]
+
+
 def test_gas_brand_search_covers_the_road_between_sample_points(monkeypatch):
     # Live miss: Pilot in Shepherdsville showed up with a 36m window but not a
     # 90m one, because the 90m sample points are 30 minutes apart.
