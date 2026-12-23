@@ -479,6 +479,22 @@ def _direct_leg(origin: str, destination: str, departure_time: str) -> dict:
     return gc.fetch_directions(origin, destination, departure_time=departure)["legs"][0]
 
 
+def compute_route_points(
+    origin: str, destination: str, within_first_minutes: int = 60, departure_time: str = "now"
+) -> dict:
+    """Where the drive is at each minute, so a caller can match its own saved
+    places against the road. One Google call, shared with a search that follows.
+    """
+    steps = _direct_leg(origin, destination, departure_time)["steps"]
+    points = []
+    for minute in range(within_first_minutes + 1):
+        point, elapsed = _point_at(steps, minute * 60)
+        points.append([round(point["lat"], 5), round(point["lng"], 5)])
+        if elapsed < minute * 60:
+            break
+    return {"points": points}
+
+
 def _compute_nearby_along_route(
     origin: str,
     destination: str,
