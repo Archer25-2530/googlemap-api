@@ -118,4 +118,6 @@ def test_kind_route_returns_points_and_searches_nothing(client, captured, monkey
     r = client.get(base + "&destination=site&within_first_minutes=45&departure_time=now")
     assert r.status_code == 200 and r.json() == {"points": [[1, 2]]}
     assert calls == [("1,2", "site", 45, "now")] and captured == []
+    client.get(base + "&destination=site&within_first_minutes=9999")
+    assert calls[-1][2] == 900  # a 15 h drive end to end
     assert client.get(base).status_code == 400

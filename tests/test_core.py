@@ -317,8 +317,10 @@ def test_route_points_share_the_lookup_with_the_search_that_follows(monkeypatch)
     monkeypatch.setattr(core.gc, "fetch_directions", fake)
     points = core.compute_route_points("A", "B", 20)["points"]
     assert len(points) == 21 and points[0] == [0.0, 0.0] and points[10] == [1.0, 1.0] and points[20] == [1.5, 1.5]
+    assert core.compute_route_points("A", "B", 20)["complete"] is False
     # past the end of the drive it stops at the destination
-    assert core.compute_route_points("A", "B", 90)["points"][-1] == [4.0, 4.0]
+    whole = core.compute_route_points("A", "B", 90)
+    assert whole["points"][-1] == [4.0, 4.0] and whole["complete"] is True
     core._direct_leg("A", "B", "now")
     assert direct == ["A"]
 

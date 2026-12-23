@@ -1,6 +1,9 @@
 """Business logic behind the two MCP tools. Kept free of any MCP/transport
 concerns so it can be unit tested and reused by scripts/validate_routes.py.
 """
+import bisect
+import functools
+import itertools
 import math
 from datetime import datetime, timedelta, timezone
 
@@ -229,18 +232,30 @@ def _stop_timing(
     return to_stop, max(0, via_total - direct_seconds)
 
 
-def _interpolate(points: list[dict], fraction: float) -> dict:
+def _line(points: list[dict]) -> tuple[list[dict], list[float]]:
+    """A polyline's points, and the length reached at each of them."""
+    lengths = [math.dist((a["lat"], a["lng"]), (b["lat"], b["lng"])) for a, b in zip(points, points[1:])]
+    return points, list(itertools.accumulate(lengths, initial=0.0))
+
+
+@functools.lru_cache(maxsize=256)
+def _decoded_line(encoded: str) -> tuple[list[dict], list[float]]:
+    """_line of an encoded polyline. Kept, because walking a long drive minute by
+    minute asks for the same few highway steps hundreds of times."""
+    return _line(googlemaps.convert.decode_polyline(encoded))
+
+
+def _interpolate(line: tuple[list[dict], list[float]], fraction: float) -> dict:
     """Return the lat/lng `fraction` of the way along a polyline's length."""
-    if len(points) == 1:
-        return points[0]
-    segments = [math.dist((a["lat"], a["lng"]), (b["lat"], b["lng"])) for a, b in zip(points, points[1:])]
-    remaining = sum(segments) * fraction
-    for (a, b), length in zip(zip(points, points[1:]), segments):
-        if remaining <= length and length > 0:
-            t = remaining / length
-            return {"lat": a["lat"] + (b["lat"] - a["lat"]) * t, "lng": a["lng"] + (b["lng"] - a["lng"]) * t}
-        remaining -= length
-    return points[-1]
+    points, reached = line
+    target = reached[-1] * fraction
+    i = bisect.bisect_left(reached, target, lo=1)
+    if i >= len(points):
+        return points[-1]
+    a, b = points[i - 1], points[i]
+    length = reached[i] - reached[i - 1]
+    t = (target - reached[i - 1]) / length if length else 0.0
+    return {"lat": a["lat"] + (b["lat"] - a["lat"]) * t, "lng": a["lng"] + (b["lng"] - a["lng"]) * t}
 
 
 def _point_at(steps: list[dict], target_seconds: float) -> tuple[dict, float]:
@@ -256,11 +271,11 @@ def _point_at(steps: list[dict], target_seconds: float) -> tuple[dict, float]:
         step_seconds = step["duration"]["value"]
         if step_seconds and elapsed + step_seconds >= target_seconds:
             if "polyline" in step:
-                points = googlemaps.convert.decode_polyline(step["polyline"]["points"])
+                line = _decoded_line(step["polyline"]["points"])
             else:
-                points = [step["start_location"], step["end_location"]]
+                line = _line([step["start_location"], step["end_location"]])
             fraction = (target_seconds - elapsed) / step_seconds
-            return _interpolate(points, fraction), target_seconds
+            return _interpolate(line, fraction), target_seconds
         elapsed += step_seconds
     return steps[-1]["end_location"], elapsed
 
@@ -484,15 +499,18 @@ def compute_route_points(
 ) -> dict:
     """Where the drive is at each minute, so a caller can match its own saved
     places against the road. One Google call, shared with a search that follows.
+    "complete" is True when the points run all the way to the destination.
     """
     steps = _direct_leg(origin, destination, departure_time)["steps"]
     points = []
+    complete = False
     for minute in range(within_first_minutes + 1):
         point, elapsed = _point_at(steps, minute * 60)
         points.append([round(point["lat"], 5), round(point["lng"], 5)])
         if elapsed < minute * 60:
+            complete = True
             break
-    return {"points": points}
+    return {"points": points, "complete": complete}
 
 
 def _compute_nearby_along_route(
