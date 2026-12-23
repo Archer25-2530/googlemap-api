@@ -255,7 +255,7 @@ async def api_nearby_places(request: Request) -> JSONResponse:
         try:
             minutes = _int_param(request, "within_first_minutes", 60)
             result = compute_route_points(
-                origin, params["destination"], max(1, min(minutes, 180)), params.get("departure_time", "now")
+                origin, params["destination"], max(1, min(minutes, 900)), params.get("departure_time", "now")
             )
         except MapsClientError as exc:
             return JSONResponse({"error": str(exc)}, status_code=502)
